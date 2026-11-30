@@ -4835,22 +4835,37 @@ function loadCollectesForBillet(billetId) {
 // Demande #48 — compteurs d'inscriptions par collecte pour un seul billet (page
 // dediee). Une requete courte, puis re-rendu de la liste des collectes.
 function chargerCompteursInscriptionsBillet(billetId) {
-    // Demande #89 — + ce qui engage une inscription (paiement, enveloppe, envoi) : une collecte
-    // n'est scindable que s'il n'y en a aucune.
+    // Demande #89 — + ce qui engage une inscription (enveloppe, envoi ; le paiement aussi avant
+    // #92) : une collecte n'est scindable que s'il n'y en a aucune. #92/#93 : paiements comptés à part.
     return supabaseFetch('/rest/v1/inscriptions?billet_id=eq.' + billetId + '&pas_interesse=eq.false&select=collecte_id,nb_normaux,nb_variantes,statut_paiement,envoye,fdp_regles,enveloppe_id,statut_livraison')
         .then(function(rows) {
+            var compteurVide = function() {
+                return { count: 0, normaux: 0, variantes: 0, bloquantes: 0,
+                         payes: 0, payesNormaux: 0, payesVariantes: 0, nbPayesN: 0, nbPayesV: 0 };
+            };
             (adminCollectesByBillet[billetId] || []).forEach(function(c) {
-                adminCollecteInscriptionCounts[c.id] = { count: 0, normaux: 0, variantes: 0, bloquantes: 0 };
+                adminCollecteInscriptionCounts[c.id] = compteurVide();
             });
             (rows || []).forEach(function(r) {
                 if (!r.collecte_id) return;
-                var cur = adminCollecteInscriptionCounts[r.collecte_id] || { count: 0, normaux: 0, variantes: 0 };
+                var cur = adminCollecteInscriptionCounts[r.collecte_id] || compteurVide();
                 cur.count += 1;
                 cur.normaux += (r.nb_normaux || 0);
                 cur.variantes += (r.nb_variantes || 0);
-                if ((r.statut_paiement && r.statut_paiement !== 'non_paye') || r.envoye || r.fdp_regles
-                    || r.enveloppe_id || (r.statut_livraison && r.statut_livraison !== 'non_reparti')) {
-                    cur.bloquantes = (cur.bloquantes || 0) + 1;   // #89
+                // #89 / #92 — ce qui engage déjà la livraison empêche de scinder ; un paiement, non
+                // (depuis #92 il donne un avoir).
+                if (r.envoye || r.fdp_regles || r.enveloppe_id
+                    || (r.statut_livraison && r.statut_livraison !== 'non_reparti')) {
+                    cur.bloquantes += 1;
+                }
+                // #92 / #93 — les inscriptions payées : avoirs d'une scission, et plus de retour
+                // en pré-collecte.
+                if (r.statut_paiement === 'declare' || r.statut_paiement === 'confirme') {
+                    cur.payes += 1;
+                    cur.payesNormaux += (r.nb_normaux || 0);
+                    cur.payesVariantes += (r.nb_variantes || 0);
+                    if (r.nb_normaux > 0) cur.nbPayesN += 1;
+                    if (r.nb_variantes > 0) cur.nbPayesV += 1;
                 }
                 adminCollecteInscriptionCounts[r.collecte_id] = cur;
             });
@@ -5111,9 +5126,11 @@ function posterCollecte(billetId, body) {
 // Une collecte en cours qui couvre les deux versions se coupe en deux : la nouvelle reçoit la
 // version qu'on détache (chaque inscrit y retrouve ses quantités, son auteur et sa date), l'originale
 // garde l'autre. Tout se fait en base, en une transaction : scinder_collecte() (migration #89),
-// qui refait elle-même les contrôles. Possible seulement tant que personne n'a payé, déclaré,
-// reçu un billet ni de complément de prix (décision de Cyril, 21/10). Pas de pré-inscriptions
-// automatiques après coup : la scission emporte celles qui existent.
+// qui refait elle-même les contrôles. Possible tant que rien n'est en enveloppe ni envoyé et
+// qu'aucun complément de prix n'est en cours. Depuis #92, un paiement ne bloque plus : ce qui
+// avait été payé pour la version détachée devient un avoir (le collecteur le doit au membre),
+// et le membre est prévenu. Pas de pré-inscriptions automatiques après coup : la scission
+// emporte celles qui existent.
 var scissionCollecte = null;      // { id, nom } quand la modale d'ajout sert à scinder
 var propositionScission = null;   // { billetId, collecte, body } pendant la question posée
 
@@ -5141,7 +5158,7 @@ function collecteLesDeuxEnCours(billetId) {
 }
 
 // Le bouton « Scinder » n'apparaît que là où il servira (décision de Cyril, 21/10) : compteurs de
-// la page chargés, et aucune inscription déjà engagée (paiement, enveloppe, envoi).
+// la page chargés, et aucune inscription déjà engagée (enveloppe, envoi ; plus le paiement : #92).
 function collecteScindable(c, billetId) {
     if (!c || c.scope !== 'les_deux' || c.categorie === 'Terminé') return false;
     if (!billetADeuxVersions(billetId)) return false;
@@ -5187,10 +5204,36 @@ function majInfoScission(billetId) {
     var reste = libelleVersionDetachee(billetId, scope === 'variante' ? 'normal' : 'variante');
     var cnt = adminCollecteInscriptionCounts[scissionCollecte.id];
     var nb = cnt ? (scope === 'variante' ? cnt.variantes : cnt.normaux) : null;
+    var avoirs = phraseAvoirsScission(billetId, scissionCollecte.id, scope);
     info.textContent = 'Les inscrits de « ' + scissionCollecte.nom + ' » retrouveront leurs ' + part
         + ' dans cette nouvelle collecte' + (nb !== null ? ' (' + nb + ' en tout)' : '') + '. Leurs '
-        + reste + ' restent dans « ' + scissionCollecte.nom + ' », qui ne couvrira plus que les ' + reste + '.';
+        + reste + ' restent dans « ' + scissionCollecte.nom + ' », qui ne couvrira plus que les ' + reste + '.'
+        + (avoirs ? ' ' + avoirs : '');
     info.style.display = '';
+}
+
+// Demande #92 — ce qui a déjà été payé pour la version détachée devient un avoir. Même calcul
+// que la base : quantités payées × prix de cette version dans la collecte d'origine (prix
+// variante, sinon prix normal). '' quand personne n'a payé cette version.
+function phraseAvoirsScission(billetId, collecteId, scope) {
+    var cnt = adminCollecteInscriptionCounts[collecteId];
+    var c = (adminCollectesByBillet[billetId] || []).find(function(x) { return String(x.id) === String(collecteId); });
+    if (!cnt || !c) return '';
+    var nbInscrits = scope === 'variante' ? cnt.nbPayesV : cnt.nbPayesN;
+    var quantite = scope === 'variante' ? cnt.payesVariantes : cnt.payesNormaux;
+    if (!nbInscrits) return '';
+    var prixVariante = (c.prix_variante !== null && c.prix_variante !== undefined && c.prix_variante !== '') ? c.prix_variante : c.prix;
+    var prix = parseFloat(scope === 'variante' ? prixVariante : c.prix) || 0;
+    var part = libelleVersionDetachee(billetId, scope);
+    // Sans prix ni collecteur, la base ne saurait pas qui doit combien : elle refusera.
+    if (prix <= 0 || !c.collecteur) {
+        return 'Attention : ' + nbInscrits + ' inscrit(s) ont déjà payé leurs ' + part
+            + ', mais la collecte n\'a pas de prix ou pas de collecteur pour les rembourser : la scission sera refusée.';
+    }
+    var total = (Math.round(quantite * prix * 100) / 100).toFixed(2).replace('.', ',');
+    return nbInscrits + ' inscrit(s) avaient déjà payé leurs ' + part
+        + ' : un avoir de ' + total + ' € en tout sera créé à leur nom, que '
+        + c.collecteur + ' remboursera ou déduira. Ils seront prévenus.';
 }
 
 // Création d'une collecte d'une seule version à côté d'une « les deux versions » en cours
@@ -5202,13 +5245,15 @@ function proposerScission(billetId, c, body) {
     var nom = c.nom || 'la collecte existante';
     // Compteurs inconnus : on propose quand même, la base refera le contrôle
     var possible = !cnt || !(cnt.bloquantes > 0);
+    var avoirs = possible ? phraseAvoirsScission(billetId, c.id, body.scope) : '';
     var html = '<div class="admin-modal" role="dialog" aria-modal="true">'
         + '<div class="admin-modal-header-row"><h2 class="admin-modal-title">« ' + escapeHtml(nom) + ' » couvre déjà les deux versions</h2></div>'
         + (cnt ? '<p>' + cnt.count + ' inscrit(s) — ' + cnt.normaux + ' normaux, ' + cnt.variantes + ' ' + escapeHtml(libelleVariantesBillet(billetId)) + '.</p>' : '')
         + (possible
             ? '<p><strong>Scinder « ' + escapeHtml(nom) + ' »</strong> : ses inscrits retrouvent leurs ' + escapeHtml(part)
-              + ' dans la nouvelle collecte ; leurs ' + escapeHtml(reste) + ' restent dans « ' + escapeHtml(nom) + ' ».</p>'
-            : '<p>Elle ne peut pas être scindée : ' + cnt.bloquantes + ' inscription(s) ont déjà un paiement, une enveloppe ou un envoi.</p>')
+              + ' dans la nouvelle collecte ; leurs ' + escapeHtml(reste) + ' restent dans « ' + escapeHtml(nom) + ' ».'
+              + (avoirs ? ' ' + escapeHtml(avoirs) : '') + '</p>'
+            : '<p>Elle ne peut pas être scindée : ' + cnt.bloquantes + ' inscription(s) sont déjà en enveloppe ou envoyées.</p>')
         + '<p><strong>Créer une collecte à part</strong> : les inscrits de « ' + escapeHtml(nom) + ' » ne seront pas inscrits à la nouvelle.</p>'
         + '<div class="admin-modal-actions">'
         + (possible ? '<button type="button" class="admin-modal-btn admin-modal-btn-primary" onclick="choisirScission(\'scinder\')"><i class="fa-solid fa-code-branch"></i> Scinder « ' + escapeHtml(nom) + ' »</button>' : '')
@@ -5253,8 +5298,11 @@ function scinderCollecte(billetId, c, body) {
     })
     .then(function(res) {
         var n = (res && res.inscriptions_creees) || 0;
+        var nbAvoirs = (res && res.avoirs_crees) || 0;   // #92
         showToast('« ' + c.nom + ' » scindée : ' + n + ' inscrit(s) retrouvent leurs '
-            + libelleVersionDetachee(billetId, version) + ' dans « ' + (body.nom || 'la nouvelle collecte') + ' »', 'success');
+            + libelleVersionDetachee(billetId, version) + ' dans « ' + (body.nom || 'la nouvelle collecte') + ' »'
+            + (nbAvoirs ? ' ; ' + nbAvoirs + ' avoir(s) créé(s) pour '
+                + parseFloat(res.montant_avoirs || 0).toFixed(2).replace('.', ',') + ' €' : ''), 'success');
         fermerCollecteModal();
         loadCollectesForBillet(billetId);
         loadAdminCollectes();
@@ -5337,6 +5385,15 @@ function editerCollecte(collecteId) {
     var scopeHint = document.getElementById('collecte-scope-edit-hint');
     if (scopeHint) scopeHint.style.display = '';
 
+    // Demande #93 — des inscrits ont payé : plus de retour en pré-collecte (la base le refuse
+    // aussi). Le choisir viderait le prix et créerait de faux avoirs.
+    var cntPaye = adminCollecteInscriptionCounts[c.id];
+    var payes = (cntPaye && cntPaye.payes) || 0;
+    bloquerRetourPreCollecte(payes > 0 && c.categorie !== 'Pré collecte'
+        ? 'Des inscrits ont déjà payé (' + payes + ') : la collecte ne peut plus revenir en pré-collecte.'
+          + (c.scope === 'les_deux' ? ' Pour mettre une version en attente, utilisez « Scinder ».' : '')
+        : '');
+
     toggleCollectePrixFields();
 
     var title = document.getElementById('collecte-form-title');
@@ -5348,9 +5405,26 @@ function editerCollecte(collecteId) {
     ouvrirCollecteModalUI();
 }
 
+// Demande #93 — grise l'option « Pré collecte » du statut et dit pourquoi (motif non vide),
+// ou rend la main (motif vide).
+function bloquerRetourPreCollecte(motif) {
+    var catEl = document.getElementById('field-collecte-categorie');
+    if (catEl) {
+        Array.prototype.forEach.call(catEl.options, function(o) {
+            if (o.value === 'Pré collecte') o.disabled = !!motif;
+        });
+    }
+    var hint = document.getElementById('collecte-categorie-paye-hint');
+    if (hint) {
+        hint.textContent = motif || '';
+        hint.style.display = motif ? '' : 'none';
+    }
+}
+
 // Demande #38 — sort du mode édition et remet le formulaire en mode « ajout ».
 function sortirEditionCollecte() {
     editingCollecteId = null;
+    bloquerRetourPreCollecte('');   // #93
     var scopeEl = document.getElementById('field-collecte-scope');
     if (scopeEl) scopeEl.disabled = false;
     // Demande #89 — sortie du mode « Scinder »
@@ -5455,7 +5529,10 @@ function modifierCollecte(collecteId, billetId) {
     })
     .catch(function(error) {
         console.error('Erreur modification collecte:', error);
-        showToast('Erreur lors de la modification', 'error');
+        // #93 — un refus de la base (« Impossible de repasser … en pré-collecte : … ») dit
+        // pourquoi : on l'affiche tel quel.
+        var msg = (error && error.message) || '';
+        showToast(/^Impossible /.test(msg) ? msg : 'Erreur lors de la modification', 'error');
     });
 }
 
