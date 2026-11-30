@@ -125,6 +125,8 @@ qui n'est plus vrai.
 | [#88 (prod)](demande-88-collectes-en-cours-depliees.md) | Plusieurs collectes en cours : ne plus en cacher une dans l'accordéon ([en clair](demande-88-collectes-en-cours-depliees-en-clair.md)) | S | À tester | ✅ | `735544d` |
 | [#89 (prod)](demande-89-scinder-collecte-deux-versions.md) | Scinder une collecte « les deux versions » au lieu d'en créer une seconde ([en clair](demande-89-scinder-collecte-deux-versions-en-clair.md)) | L | À tester — base mise en service le 22/10 | ✅ | `3e166e0` |
 | [#90 (prod)](demande-90-a-cadrer-par-demandeur.md) | « À cadrer par … » comme « À tester par … » ([en clair](demande-90-a-cadrer-par-demandeur-en-clair.md)) | S | À tester | ✅ | `e55b646` |
+| [#92 (prod)](demande-92-scinder-collecte-payee.md) | Scinder une collecte même quand des inscrits ont déjà payé ([en clair](demande-92-scinder-collecte-payee-en-clair.md)) | M | En cours — migration à jouer | — | — |
+| [#93 (prod)](demande-93-retour-precollecte-faux-avoirs.md) | Repasser une collecte payée en « Pré collecte » crée de faux avoirs ([en clair](demande-93-retour-precollecte-faux-avoirs-en-clair.md)) | M | En cours — migration à jouer | — | — |
 
 > ⚠ **Deux séries de numéros cohabitent dans ce dossier.** Les specs `demande-36` et
 > `demande-38` à `demande-49` viennent de la table `demandes` de la **copie de test** utilisée
