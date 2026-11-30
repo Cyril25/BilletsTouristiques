@@ -3,7 +3,7 @@
 - **Épic :** Corrections et évolutions (complexité **M**)
 - **Demande :** #92 de la table `demandes` de production — Cyril, 2026-11-30, priorité *normale*.
   Étend #89 (scinder une collecte « les deux versions ») avec le mécanisme d'avoir de #44. Liée à #93.
-- **Statut :** en cours (dev)
+- **Statut :** à tester — site en ligne et base mise en service le 2026-11-30
 - **Version en clair :** [demande-92-scinder-collecte-payee-en-clair.md](demande-92-scinder-collecte-payee-en-clair.md)
 
 ## Contexte (demande)
@@ -122,4 +122,43 @@ vides, changement de périmètre), sauf :
 
 ## Réalisation
 
-*(à compléter)*
+Développée le 2026-11-30, le jour de la demande, sur le feu vert de Cyril. Site : commit `343784c`,
+cache `v330`. **Base mise en service par Cyril le 30/11** (constat : empreinte #89 reconnue, 12
+collectes payées scindables ; migration ; contrôle) : le contrôle a scindé pour de vrai les dorés de
+XEGS 2026-5 (3 inscriptions recopiées, 1 avoir de 5,30 €, paiements intacts) puis tout annulé.
+Vérifié par l'API ensuite : aucune collecte ni aucun avoir laissés.
+
+### Site
+
+- `admin.js` — `chargerCompteursInscriptionsBillet()` : `bloquantes` sans le paiement ; nouveaux
+  compteurs `payes`, `payesNormaux`, `payesVariantes`, `nbPayesN`, `nbPayesV` ;
+  `phraseAvoirsScission()` (nouvelle, même calcul que la base ; prévient que la base refusera s'il
+  manque un prix ou un collecteur) dans `majInfoScission()` et `proposerScission()` ; motif de
+  blocage de `proposerScission()` réécrit ; message de réussite de `scinderCollecte()` avec les avoirs.
+- `sw.js` — cache `v330`.
+
+### Base
+
+`scinder_collecte()` remplacée (`scripts/migration-demande-92-2-migration.sql`, non versionné) :
+garde-fou sans le paiement, avoirs et notifications avant la remise à zéro des quantités,
+suppression des seules inscriptions vidées **non payées**, compte rendu `avoirs_crees` /
+`montant_avoirs`. Retour arrière (`-92-9-`) = la version #89 recopiée à l'identique (empreinte
+`8ca45aaf4bfdbef9771b1a40e3400e2d` vérifiée sur le banc).
+
+### Vérification
+
+- `scripts/banc-62/banc-92-93/test.sh` (voir #93 pour le montage) : refus d'avant #92 sur EEHL
+  (le cas du 30/11) ; constat PRET puis DEJA FAIT ; migration rejouable ; un membre refusé ;
+  **dorés d'EEHL payés** (4 recopiés non payés, auteurs et pré-inscriptions conservés, 2 avoirs de
+  3,85 € au nom de Laura NCY, libellé « Dorés passés dans « Collecte Dorés » — EEHL 2026-1
+  BUDMERICE », 2 notifications et pas une de plus, billet inchangé ; déclaration refusée ensuite →
+  avoir supprimé) ; **normaux d'EEHP payés** vers une collecte ouverte à 4 € (7 avoirs, 30,80 €, au
+  prix d'origine ; 5 inscriptions payées vidées gardées) ; sans paiement = #89 ; 7 refus sans effet
+  (dettes existantes sur EEGW, enveloppe, envoi, frais de port, terminée, une seule version, sans
+  collecteur) ; contrôle 3/3 ; retour arrière à l'empreinte #89 ; contre-épreuve. **48/48** avec #93.
+- `scripts/banc-62/test-92-93-site.mjs` : bouton sur collecte payée, bandeaux normaux (15,40 €) et
+  dorés (7,70 €), prix variante (9,00 €), question à la création, rien sans paiement, « Attention »
+  sans prix ni collecteur, pas de bouton si envoyé, appel et message de réussite. **21/21** avec #93.
+  `test-89-site.mjs` adapté (l'inscription bloquante est désormais un billet envoyé) : **25/25**.
+- **Pas vérifié** : une vraie scission avec paiement en prod (la première dira si la lecture de
+  l'avoir côté membre et collecteur est claire), vrai navigateur, téléphone.

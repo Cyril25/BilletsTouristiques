@@ -415,6 +415,9 @@ NOTIFY pgrst, 'reload schema';
 
 ## Liens
 
+- **#92** (30/11) : la règle « uniquement quand collecte sans aucun paiement » (Q2) est levée — une
+  collecte payée se scinde, et ce qui avait été payé pour la version détachée devient un avoir.
+  Voir [demande-92-scinder-collecte-payee.md](demande-92-scinder-collecte-payee.md).
 - **#87** (partager une collecte) et **#88** (plusieurs collectes ouvertes visibles) : à
   développer **avant** ou avec #89 — une collecte scindée en produit justement deux.
 - **#83** (normaux et variantes dans des enveloppes différentes) : avec la scission, une collecte

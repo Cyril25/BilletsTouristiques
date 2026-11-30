@@ -3,7 +3,7 @@
 - **Épic :** Corrections et évolutions (complexité **M**)
 - **Demande :** #93 de la table `demandes` de production — Cyril, 2026-11-30, priorité *haute*.
   Liée à #44 (avoirs et compléments après un changement de prix) et #92 (scinder une collecte payée).
-- **Statut :** en cours (dev)
+- **Statut :** à tester — site en ligne et base mise en service le 2026-11-30
 - **Version en clair :** [demande-93-retour-precollecte-faux-avoirs-en-clair.md](demande-93-retour-precollecte-faux-avoirs-en-clair.md)
 
 ## Contexte (demande)
@@ -114,4 +114,33 @@ Ne se déclenche pas sur `UPDATE … SET scope` (#89, #92) ni sur la création d
 
 ## Réalisation
 
-*(à compléter)*
+Développée le 2026-11-30, le jour de la demande, sur le feu vert de Cyril (« on sait exactement ce
+qu'on veut »). Site : commit `343784c`, cache `v330`. **Base mise en service par Cyril le 30/11**
+(constat, migration, contrôle) : le contrôle a essayé, sur une vraie collecte payée, le retour en
+pré-collecte puis l'effacement du prix (tous deux refusés), puis le retour en pré-collecte d'une
+collecte sans paiement (accepté), et a tout annulé. Vérifié par l'API ensuite : rien laissé.
+
+### Site
+
+- `admin.js` — `chargerCompteursInscriptionsBillet()` compte `payes` par collecte ;
+  `bloquerRetourPreCollecte()` (nouvelle) grise l'option et remplit l'explication, appelée par
+  `editerCollecte()` et remise à zéro par `sortirEditionCollecte()` ; `modifierCollecte()` affiche un
+  motif de refus de la base (« Impossible … ») tel quel, sinon le message générique d'avant.
+- `admin-billet.html` — `#collecte-categorie-paye-hint` sous le statut de la collecte.
+- `sw.js` — cache `v330`.
+
+### Vérification
+
+- `scripts/banc-62/banc-92-93/test.sh` : **vrai Postgres 17**, fonctions et déclencheurs de la prod
+  recopiés du catalogue, dont le **vrai** `creer_dettes_changement_prix` avec les renommages de #62
+  (étape 4) ; copie réelle des 4 billets slovaques **avant** la réparation du 30/11 ; vrais scripts
+  89-2, 92-*, 93-*. Le bug d'EEGW y est d'abord **reproduit** (EEHL : 7 faux avoirs, −34,65 €), puis
+  R1 (fenêtre et pastille), R2, collecte « normaux seuls », prix variante vidé (permis, vrais écarts
+  #44), autres champs, collecte sans paiement, contrôle 3/3, contre-épreuve, retour arrière.
+  **48/48** avec #92.
+- `scripts/banc-62/test-92-93-site.mjs` : vrai `admin.js` sur `admin-billet.html` dans jsdom, base
+  imitée — option grisée et expliquée (avec / sans renvoi vers « Scinder »), réactivée à la
+  fermeture et en ajout, non grisée sans paiement ou en pré-collecte, motif de la base affiché,
+  erreur générique inchangée. **21/21** avec #92 ; contre-épreuve sur le code d'avant : KO.
+- **Pas vérifié** : vrai navigateur, téléphone, mode sombre de l'explication (classe existante
+  `field-hint-warning`).
